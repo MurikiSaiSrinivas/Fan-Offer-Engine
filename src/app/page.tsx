@@ -395,6 +395,7 @@ export default function Page() {
 type AppStateTeamRules = { stage: string; rule: string }[];
 
 const STATUS_LABEL: Record<string, string> = {
+  sending: "Sending",
   sent: "Sent",
   rejected: "Rejected",
   expired: "Expired",

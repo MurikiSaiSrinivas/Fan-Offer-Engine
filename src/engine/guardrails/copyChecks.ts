@@ -14,16 +14,20 @@ export function copyViolations(copy: MessageCopy, offer: OfferDecision): string[
   if (!copy.body.trim()) v.push("Message is empty.");
   if (copy.body.length > MAX_LEN[offer.channel]) v.push(`Message is longer than ${MAX_LEN[offer.channel]} characters for ${offer.channel}.`);
 
-  const pcts = [...text.matchAll(/(\d+(?:\.\d+)?)\s*%/g)].map((m) => Number(m[1]));
+  // "10%", "10 %" and "10 percent" all count as a percentage.
+  const pcts = [...text.matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)/gi)].map((m) => Number(m[1]));
+  // Deals stated without a percentage: dollar amounts off, half price, buy one get one.
+  const otherDeal = /\$\s?\d[\d,.]*\s*(off|discount|back|savings?)\b|\bsave\s+\$\s?\d|\bhalf[\s-]?(price|off)\b|\b50\s*\/\s*50\b|\bbogo\b|\bbuy one,? get one\b|\btwo for one\b|\b2\s?for\s?1\b/i;
   if (offer.offerType === "promo_code") {
     if (!copy.body.includes(CODE_PLACEHOLDER)) v.push(`Promo message must include ${CODE_PLACEHOLDER} where the code goes.`);
     const wrong = pcts.filter((p) => p !== offer.discountPct);
     if (wrong.length) v.push(`Message mentions ${wrong.map((p) => `${p}%`).join(", ")}, but the offer is ${offer.discountPct}%.`);
+    if (otherDeal.test(text)) v.push(`Message states a deal other than ${offer.discountPct}% (a dollar amount, half price or similar). Describe only the ${offer.discountPct}% code.`);
   } else {
     if (pcts.length) v.push("Message mentions a percentage, but this offer has no discount.");
     // A loyalty perk may say the perk is free ("on us"); it still may not promise a price cut.
     const dealWords = offer.offerType === "loyalty_perk" ? /\b(discount|promo|coupon|code|% off)\b/i : /\b(discount|promo|coupon|code|% off|free)\b/i;
-    if (dealWords.test(text.replace(CODE_PLACEHOLDER, ""))) v.push("Message promises a deal, but this offer has no discount.");
+    if (dealWords.test(text.replace(CODE_PLACEHOLDER, "")) || otherDeal.test(text)) v.push("Message promises a deal, but this offer has no discount.");
     if (text.includes(CODE_PLACEHOLDER)) v.push("Message has a code placeholder, but this offer has no code.");
   }
   if (offer.channel === "push" && copy.subject) v.push("Push messages have no subject line.");

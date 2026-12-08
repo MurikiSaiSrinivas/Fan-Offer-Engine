@@ -57,6 +57,8 @@ export async function rebaseProposal(store: Store, proposalId: string, cartId: s
 
   const updated = store.update((s) => {
     const x = s.proposals.find((y) => y.id === p.id)!;
+    // The copy call above can take seconds; never overwrite an offer that was approved, rejected or moved meanwhile.
+    if (x.status !== "pending_review" || x.decision.primaryCartId !== from) return null;
     // fromCartId and before always describe the rules' original pick; moving back there clears the record.
     const original = x.rebase ?? { fromCartId: from, before: x.proposed };
     x.rebase = cartId === original.fromCartId ? null : { at: now.toISOString(), fromCartId: original.fromCartId, toCartId: cartId, before: original.before };
@@ -71,5 +73,8 @@ export async function rebaseProposal(store: Store, proposalId: string, cartId: s
     x.recheck = null;
     return x;
   });
+  if (!updated) {
+    return { ok: false, errors: ["The offer changed while it was being rebuilt (approved, rejected or moved). Nothing was changed."], proposal: store.read().proposals.find((y) => y.id === p.id) };
+  }
   return { ok: true, proposal: updated };
 }

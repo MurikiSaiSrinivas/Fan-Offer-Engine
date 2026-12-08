@@ -1,6 +1,7 @@
 import type { Decision, FanProfile, MessagingChannel, OfferDecision } from "../engine/model/types";
 
-export type ProposalStatus = "pending_review" | "holdout" | "rejected" | "sent" | "send_blocked" | "expired" | "closed";
+/** "sending" is a short claim held while delivery runs, so two approvals can never both send. */
+export type ProposalStatus = "pending_review" | "sending" | "holdout" | "rejected" | "sent" | "send_blocked" | "expired" | "closed";
 
 export interface MessageCopy {
   subject: string | null;

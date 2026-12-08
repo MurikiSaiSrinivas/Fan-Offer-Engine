@@ -100,6 +100,8 @@ function sendTimeProblems(p: Proposal, offer: OfferDecision, data: StoreData, no
   return problems;
 }
 
+const BUSY = "Someone else is already handling this offer: it is being sent right now.";
+
 export async function approveProposal(
   store: Store,
   delivery: Delivery,
@@ -111,6 +113,7 @@ export async function approveProposal(
   const data = store.read();
   const p = data.proposals.find((x) => x.id === proposalId);
   if (!p) return { ok: false, errors: ["Proposal not found."] };
+  if (p.status === "sending") return { ok: false, errors: [BUSY], proposal: p };
   if (p.status !== "pending_review") return { ok: false, errors: [`Proposal is already ${p.status}.`], proposal: p };
   const team = getTeamConfig(p.teamId)!;
 
@@ -146,11 +149,24 @@ export async function approveProposal(
   if (blocked.length) {
     const updated = store.update((d) => {
       const x = d.proposals.find((y) => y.id === p.id)!;
+      if (x.status !== "pending_review") return x; // someone else acted first: never overwrite it
       Object.assign(x, { status: "send_blocked", final, copy, review, blockedReason: blocked.join(" ") });
       return x;
     });
-    return { ok: false, errors: blocked, proposal: updated };
+    return updated.status === "send_blocked" && updated.blockedReason === blocked.join(" ")
+      ? { ok: false, errors: blocked, proposal: updated }
+      : { ok: false, errors: [`Proposal is already ${updated.status}.`], proposal: updated };
   }
+
+  // Claim the proposal before anything slow happens. A second approval arriving
+  // while delivery runs finds "sending" and stops, so the fan gets one message.
+  const claimed = store.update((d) => {
+    const x = d.proposals.find((y) => y.id === p.id)!;
+    if (x.status !== "pending_review") return false;
+    x.status = "sending";
+    return true;
+  });
+  if (!claimed) return { ok: false, errors: [BUSY], proposal: store.read().proposals.find((y) => y.id === p.id) };
 
   // The code exists only from this moment: single use, bound to this fan and match.
   let code: PromoCode | null = null;
@@ -176,19 +192,17 @@ export async function approveProposal(
     at: now.toISOString(),
   };
 
-  const queued: typeof msg[] = [];
   const result = await delivery.send(msg).catch((e: Error) => ({ ok: false as const, error: e.message }));
-  if (result.ok) queued.push(msg);
 
   const updated = store.update((d) => {
     const x = d.proposals.find((y) => y.id === p.id)!;
-    if (x.status !== "pending_review") return x; // someone else acted first
+    if (x.status !== "sending") return x; // only the holder of the claim may finish it
     if (!result.ok) {
       Object.assign(x, { status: "send_blocked", final, copy, review, blockedReason: `Delivery failed: ${result.error}` });
       return x;
     }
     Object.assign(x, { status: "sent", final, copy, review, code, sentAt: now.toISOString() });
-    d.outbox.push(...queued);
+    d.outbox.push(msg);
     d.contacts.push({ teamId: p.teamId, fanId: p.fanId, proposalId: p.id, channel: final.channel, at: now.toISOString(), discountPct: final.discountPct });
     return x;
   });

@@ -24,6 +24,9 @@ export function offerViolations(
     if (consent[o.channel] !== true) v.push(`Fan has not opted in to ${o.channel}.`);
   }
   if ((o.channel === "sales_rep") !== (o.offerType === "sales_task")) v.push("Only a sales task goes to the salesperson.");
+  if (team && o.offerType === "promo_code" && o.discountPct !== null && opts.cartValueCents === null) {
+    v.push(`Cart value is unknown, so the $${team.discounts.maxDiscountCents / 100} per order cap cannot be checked. No code.`);
+  }
   if (team && o.offerType === "promo_code" && o.discountPct !== null && opts.cartValueCents) {
     const saving = Math.round((opts.cartValueCents * o.discountPct) / 100);
     if (saving > team.discounts.maxDiscountCents) {

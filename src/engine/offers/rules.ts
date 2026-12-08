@@ -80,7 +80,17 @@ export const discountBand: OfferRule = {
     const bandPct = bandDiscount(seg.daysOut, seg.soldPct!, team);
     // Per order dollar cap: a big cart gets a smaller percentage, never a bigger saving.
     const value = c.primary.cartValueCents;
-    const capPct = value ? Math.floor((team.discounts.maxDiscountCents * 100) / value) : bandPct;
+    // Unknown means no, as with consent: without the cart value the per order cap cannot be checked.
+    if (value === null) {
+      return {
+        offerType: "reminder",
+        discountPct: null,
+        addOn: null,
+        drivers: ["Cart Value", "Section Sold %"],
+        reason: `Would qualify for ${bandPct}%, but the cart value is missing, so the ${dollars(team.discounts.maxDiscountCents)} per order cap cannot be checked. No code; a reminder instead.`,
+      };
+    }
+    const capPct = Math.floor((team.discounts.maxDiscountCents * 100) / value);
     const pct = Math.min(bandPct, capPct);
     if (pct < 1) {
       return {

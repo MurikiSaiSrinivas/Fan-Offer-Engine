@@ -17,7 +17,7 @@ export function limitsFromGaps(c: Candidate): string[] {
   if (missing.has("Lifetime Tickets") && !c.profile.seasonPass && !c.profile.neverPurchased) out.push("Lifetime tickets missing: fan stage unknown, so no discount, no VIP call and no plan pitch.");
   if (missing.has("Last Purchase")) out.push("Last purchase missing: cannot count as lapsed.");
   if (missing.has("Shop Spend (12 mo)")) out.push("Shop spend missing: no merch add-on.");
-  if (missing.has("Cart Value")) out.push("Cart value missing: no VIP call.");
+  if (missing.has("Cart Value")) out.push("Cart value missing: no VIP call and no code, because the per order cap cannot be checked.");
   return out;
 }
 
