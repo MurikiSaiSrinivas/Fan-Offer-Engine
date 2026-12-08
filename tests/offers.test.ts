@@ -108,3 +108,38 @@ describe("hard limits", () => {
     expect(offerViolations({ ...base, offerType: "reminder", discountPct: 5, channel: "email" }, c.profile.consent, null)).toHaveLength(1);
   });
 });
+
+describe("why there is no code comes from the config, not from assumptions", () => {
+  const decideWith = (t: typeof team, overrides = {}) => {
+    const c = staleCartTrigger.detect({ rows: [row({ ...FIRST_TIMER, ...overrides })], identities: [] }).candidates[0]!;
+    return decideCandidate(c, { team: t, now: NOW, history: emptyHistory });
+  };
+
+  it("each 'no code' case names its real reason", () => {
+    expect(decide({ ...FIRST_TIMER, match: "Home match (in 40 days)" }).offer?.reason).toMatch(/still plenty of time.*codes start 29 days/);
+    expect(decide({ ...FIRST_TIMER, match: "Home match (in 5 days)" }).offer?.reason).toMatch(/no codes in the last 7 days/);
+  });
+
+  it("a team with no codes in the last 10 days: 8 days out says too close, never 'plenty of time'", () => {
+    const strict = {
+      ...team,
+      thresholds: { ...team.thresholds, minDaysOutForDiscount: 10 },
+      discounts: { ...team.discounts, bands: [{ minDaysOut: 10, maxDaysOut: 29, soldFromPct: 0, soldBelowPct: 60, discountPct: 10 }] },
+    };
+    const d = decideWith(strict, { match: "Home match (in 8 days)" });
+    expect(d.offer).toMatchObject({ offerType: "reminder", ruleId: "discount_band" });
+    expect(d.offer!.reason).toMatch(/no codes in the last 10 days/);
+    expect(d.offer!.reason).not.toMatch(/plenty of time/);
+  });
+
+  it("a gap in a team's band table is described as a gap, not as 'too far out'", () => {
+    const gappy = {
+      ...team,
+      discounts: { ...team.discounts, bands: [
+        { minDaysOut: 7, maxDaysOut: 10, soldFromPct: 0, soldBelowPct: 60, discountPct: 10 },
+        { minDaysOut: 20, maxDaysOut: 29, soldFromPct: 0, soldBelowPct: 60, discountPct: 5 },
+      ] },
+    };
+    expect(decideWith(gappy, { match: "Home match (in 15 days)" }).offer!.reason).toMatch(/no discount band covers 15 days/);
+  });
+});

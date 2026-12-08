@@ -2,9 +2,11 @@
 // identical on every run. Discounts only go where a seat would otherwise stay
 // empty; loyalty earns perks, not discounts.
 
-import { bandDiscount } from "./bands";
-import type { OfferRule } from "./offerRule";
+import { bandDiscount, noBandReason } from "./bands";
+import type { OfferDraft, OfferRule } from "./offerRule";
 import { STAGE_LABEL } from "./segment";
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const DAY_MS = 86_400_000;
 const dollars = (cents: number) => `$${Math.round(cents / 100)}`;
@@ -69,37 +71,27 @@ export const fastSection: OfferRule = {
 export const discountBand: OfferRule = {
   id: "discount_band",
   label: "Slow section, first time or lapsed fan",
-  description: "A single use code from the band table, only where a seat would otherwise stay empty: bigger as the match gets closer, none in the last week.",
+  description: "A single use code from the band table, only where a seat would otherwise stay empty: bigger as the match gets closer, none in the last week. When no code is allowed, this rule says why and sends a reminder.",
   fieldsUsed: ["Section Sold %", "Match", "Lifetime Tickets", "Last Purchase"],
-  applies: (_c, seg, { team }) =>
-    seg.demand === "low" &&
-    (seg.stage === "first_time_buyer" || seg.stage === "lapsed") &&
-    seg.daysOut >= team.thresholds.minDaysOutForDiscount &&
-    bandDiscount(seg.daysOut, seg.soldPct!, team) > 0,
+  // Owns every slow first time or lapsed fan, so each "no code" reason is written here and nowhere else.
+  applies: (_c, seg) => seg.demand === "low" && (seg.stage === "first_time_buyer" || seg.stage === "lapsed"),
   build: (c, seg, { team, now, history }) => {
+    const decline = (reason: string, drivers: OfferRule["fieldsUsed"], notes?: OfferDraft["notes"]): OfferDraft => ({
+      offerType: "reminder", discountPct: null, addOn: null, drivers, reason, ...(notes ? { notes } : {}),
+    });
+    const who = `${capitalize(STAGE_LABEL[seg.stage])}, ${c.primary.section} ${seg.soldPct}% sold`;
     const bandPct = bandDiscount(seg.daysOut, seg.soldPct!, team);
+    if (bandPct === 0) return decline(`${who}, but ${noBandReason(seg.daysOut, seg.soldPct!, team)}. A reminder.`, ["Match", "Section Sold %"]);
     // Per order dollar cap: a big cart gets a smaller percentage, never a bigger saving.
     const value = c.primary.cartValueCents;
     // Unknown means no, as with consent: without the cart value the per order cap cannot be checked.
     if (value === null) {
-      return {
-        offerType: "reminder",
-        discountPct: null,
-        addOn: null,
-        drivers: ["Cart Value", "Section Sold %"],
-        reason: `Would qualify for ${bandPct}%, but the cart value is missing, so the ${dollars(team.discounts.maxDiscountCents)} per order cap cannot be checked. No code; a reminder instead.`,
-      };
+      return decline(`Would qualify for ${bandPct}%, but the cart value is missing, so the ${dollars(team.discounts.maxDiscountCents)} per order cap cannot be checked. No code; a reminder instead.`, ["Cart Value", "Section Sold %"]);
     }
     const capPct = Math.floor((team.discounts.maxDiscountCents * 100) / value);
     const pct = Math.min(bandPct, capPct);
     if (pct < 1) {
-      return {
-        offerType: "reminder",
-        discountPct: null,
-        addOn: null,
-        drivers: ["Cart Value", "Section Sold %"],
-        reason: `Cart is so large that even 1% would pass the ${dollars(team.discounts.maxDiscountCents)} per order cap. A reminder instead.`,
-      };
+      return decline(`Cart is so large that even 1% would pass the ${dollars(team.discounts.maxDiscountCents)} per order cap. A reminder instead.`, ["Cart Value", "Section Sold %"]);
     }
     const capNote = pct < bandPct ? ` Band gives ${bandPct}%, lowered to ${pct}% to stay within the ${dollars(team.discounts.maxDiscountCents)} per order cap.` : "";
     const g = team.antiGaming;
@@ -115,21 +107,16 @@ export const discountBand: OfferRule = {
         : null;
 
     if (blockedBy) {
-      return {
-        offerType: "reminder",
-        discountPct: null,
-        addOn: null,
-        drivers,
-        reason: `Would qualify for ${pct}%, but anti gaming applies: ${blockedBy.detail} A reminder instead.`,
-        notes: [{ ruleId: blockedBy.ruleId, label: "Anti gaming guard", status: "stop", detail: blockedBy.detail }],
-      };
+      return decline(`Would qualify for ${pct}%, but anti gaming applies: ${blockedBy.detail} A reminder instead.`, drivers, [
+        { ruleId: blockedBy.ruleId, label: "Anti gaming guard", status: "stop", detail: blockedBy.detail },
+      ]);
     }
     return {
       offerType: "promo_code",
       discountPct: pct,
       addOn: null,
       drivers,
-      reason: `${STAGE_LABEL[seg.stage][0]!.toUpperCase()}${STAGE_LABEL[seg.stage].slice(1)}, ${c.primary.section} only ${seg.soldPct}% sold, ${seg.daysOut} days out. A ${pct}% single use code, expiring ${g.codeExpiryHours} hrs after sending, ${seg.daysOut <= 13 ? "can fill a seat that is likely to stay empty with the match this close" : "can win a sale before the section falls behind"}.${capNote}`,
+      reason: `${capitalize(STAGE_LABEL[seg.stage])}, ${c.primary.section} only ${seg.soldPct}% sold, ${seg.daysOut} days out. A ${pct}% single use code, expiring ${g.codeExpiryHours} hrs after sending, ${seg.daysOut <= 13 ? "can fill a seat that is likely to stay empty with the match this close" : "can win a sale before the section falls behind"}.${capNote}`,
       notes: [
         { ruleId: "anti_gaming", label: "Anti gaming guard", status: "pass", detail: `No discount in the last ${g.discountCooldownDays} days and no recent code redemption.` },
       ],
@@ -159,7 +146,7 @@ export const reminder: OfferRule = {
   fieldsUsed: [],
   applies: () => true,
   build: (c, seg) => {
-    const who = `${STAGE_LABEL[seg.stage][0]!.toUpperCase()}${STAGE_LABEL[seg.stage].slice(1)}`;
+    const who = capitalize(STAGE_LABEL[seg.stage]);
     if (seg.soldPct === null || seg.stage === "unknown") {
       const missing = [seg.soldPct === null ? "section sold %" : null, seg.stage === "unknown" ? "purchase history" : null].filter(Boolean).join(" and ");
       return {
@@ -168,16 +155,6 @@ export const reminder: OfferRule = {
         addOn: null,
         drivers: seg.soldPct === null ? ["Section Sold %"] : ["Lifetime Tickets"],
         reason: `${who}, ${c.primary.section}, ${seg.daysOut} days out. The ${missing} is missing, so no discount or perk can be justified. A reminder is safe without it.`,
-      };
-    }
-    const slowNewFan = seg.demand === "low" && (seg.stage === "first_time_buyer" || seg.stage === "lapsed");
-    if (slowNewFan && seg.daysOut >= 7) {
-      return {
-        offerType: "reminder",
-        discountPct: null,
-        addOn: null,
-        drivers: ["Match", "Section Sold %"],
-        reason: `${who}, ${c.primary.section} ${seg.soldPct}% sold, but ${seg.daysOut} days out: still plenty of time to sell at full price, so no discount yet. A reminder.`,
       };
     }
     return {
