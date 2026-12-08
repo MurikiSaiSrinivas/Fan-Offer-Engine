@@ -1,0 +1,26 @@
+{
+ "contacts": [
+  {
+   "fanId": "F-2042",
+   "daysAgo": 3,
+   "discountPct": null
+  },
+  {
+   "fanId": "F-2043",
+   "daysAgo": 30,
+   "discountPct": 10
+  }
+ ],
+ "redemptions": [
+  {
+   "fanId": "F-2044",
+   "daysAgo": 60
+  }
+ ],
+ "purchases": [
+  {
+   "fanId": "F-2045",
+   "matchDays": 20
+  }
+ ]
+}

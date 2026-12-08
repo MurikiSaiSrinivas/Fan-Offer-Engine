@@ -1,0 +1,8 @@
+[
+  { "fanId": "F-204", "teamId": "seawolves", "emailHash": "sha256:9a2e-f204" },
+  { "fanId": "F-511", "teamId": "seawolves", "emailHash": "sha256:5f1c-f511" },
+  { "fanId": "F-092", "teamId": "seawolves", "emailHash": "sha256:0b7d-f092" },
+  { "fanId": "F-333", "teamId": "seawolves", "emailHash": "sha256:33aa-f333" },
+  { "fanId": "F-777", "teamId": "seawolves", "emailHash": "sha256:7c77-f777" },
+  { "fanId": "F-618", "teamId": "league-team-a", "emailHash": "sha256:6e18-f618" }
+]
