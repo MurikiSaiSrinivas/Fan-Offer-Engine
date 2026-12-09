@@ -2,6 +2,8 @@
 
 A rules engine and review screen that turns abandoned ticket carts into win back offers, before marketing has a CRM. It reads the daily cart export, decides per fan and match whether to send something (a code, a reminder, a merch add on, a perk, or a salesperson call), and puts every proposal in front of a marketer who approves, edits or rejects it. Money decisions are deterministic rules. The LLM only writes the message text, and that text is checked before anyone sees it.
 
+![Review screen: the queue on the left, the selected offer with where its cart lands in the rules and the data behind it on the right](docs/images/review-screen.png)
+
 ## Run it
 
 ```
@@ -71,6 +73,10 @@ The demo opens on the challenge sample (8 carts). The More menu switches dataset
         v
  Marketer approves, edits or rejects
 ```
+
+![Rules matrix: every combination of fan type, section speed and timing, run through the real engine](docs/images/rules-matrix.png)
+
+*The rules matrix page in the app runs every combination of fan type, section sold %, days to the match, cart value and shop spend through the real engine (1,260 in all), so the whole policy can be checked at a glance. Shown here for a $90 cart.*
 
 **Why this order.** The order is the team's policy written down. VIPs get a person, never a code, so loyal fans are not trained to wait for discounts. A seat in a fast section sells anyway, so it gets a merch add on instead of a price cut. Discounts go only where a seat is likely to stay empty, and they grow as the match nears: a month out there is still time to sell at full price, and the final week gets nothing so fans do not learn to hold out. When data is missing the engine picks the safer option: no consent means no message, no cart value means no code. The rules never go above 10% on their own; 15% is the most a marketer can raise a code by hand.
 
