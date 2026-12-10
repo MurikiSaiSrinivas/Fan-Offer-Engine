@@ -9,3 +9,7 @@ next-env.d.ts
 
 # Local working files, not part of the submission
 docs/VIDEO_SCRIPT.md
+
+# Video walkthrough, uploaded separately
+docs/*.mov
+docs/*.mp4
