@@ -101,10 +101,10 @@ export async function writeCopy(writer: CopyWriter, c: Candidate, d: Decision): 
     const problems = copyViolations(copy, d.offer!);
     if (!problems.length) return { copy };
     const fallback = await templateCopyWriter.write(input);
-    return { copy: fallback, note: `Writer's copy failed checks (${problems.join(" ")}). Template used.` };
+    return { copy: { ...fallback, fallbackNote: `The AI draft broke a rule (${problems.join(" ")}), so this is the template.` }, note: `Writer's copy failed checks (${problems.join(" ")}). Template used.` };
   } catch (e) {
     const fallback = await templateCopyWriter.write(input);
-    return { copy: fallback, note: `Writer failed (${(e as Error).message}). Template used.` };
+    return { copy: { ...fallback, fallbackNote: "The AI writer did not answer, so this is the template." }, note: `Writer failed (${(e as Error).message}). Template used.` };
   }
 }
 

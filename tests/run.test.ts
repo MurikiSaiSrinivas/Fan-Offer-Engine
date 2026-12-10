@@ -38,6 +38,8 @@ describe("run", () => {
     const run = await runEngine({ rows: SAMPLE_ROWS, identities: SAMPLE_IDENTITIES, now: NOW, store, copyWriter: liar });
     expect(store.read().proposals.every((p) => p.copy.source === "template")).toBe(true);
     expect(run.warnings.some((w) => w.includes("failed checks"))).toBe(true);
+    // The reviewer sees why on the message itself.
+    expect(store.read().proposals.every((p) => /AI draft broke a rule/.test(p.copy.fallbackNote ?? ""))).toBe(true);
   });
 
   it("falls back to the template when the writer throws", async () => {

@@ -84,6 +84,40 @@ export function buildMatrix(now = new Date("2026-12-07T17:00:00Z")): MatrixCell[
   });
 }
 
+/* ---------- Cart value and shop spend as ranges ---------- */
+
+/**
+ * The matrix runs one sample value per range, but shows the range: the
+ * boundaries are where the rules change their answer, read from the config.
+ */
+export function matrixRanges(teamId = "seawolves") {
+  const team = getTeamConfig(teamId)!;
+  const usd = (cents: number) => `$${Math.round(cents / 100)}`;
+  const vip = team.thresholds.vipCartValueCents;
+  const maxBand = Math.max(...team.discounts.bands.map((b) => b.discountPct));
+  // Above this cart value, the top band would pass the per order cap, so codes shrink.
+  const capFrom = Math.round((team.discounts.maxDiscountCents * 100) / maxBand);
+  const merch = team.thresholds.merchMinShopSpendCents;
+  return {
+    cart: [
+      { value: "$90", cents: 9_000, label: `Under ${usd(vip)}`, hint: "No salesperson calls for VIPs at this size." },
+      { value: "$350", cents: 35_000, label: `${usd(vip)} to ${usd(capFrom)}`, hint: "Big enough that VIPs get a salesperson call instead." },
+      {
+        value: "$600",
+        cents: 60_000,
+        label: `Over ${usd(capFrom)}`,
+        hint: `VIPs get a call, and codes shrink so the saving stays under ${usd(team.discounts.maxDiscountCents)} per order.`,
+      },
+    ],
+    shop: [
+      { value: "$0", cents: 0, label: `Under ${usd(merch)}`, hint: "No merch suggestions." },
+      { value: "$80", cents: 8_000, label: `${usd(merch)} or more`, hint: "Regulars and VIPs in a nearly sold out section get a merch add on." },
+      { value: "Not synced", cents: null, label: "Not synced yet", hint: "Shop data missing, so no merch suggestions." },
+    ],
+    bounds: { vip, capFrom, merch },
+  };
+}
+
 /* ---------- Where one cart lands ---------- */
 
 export const MAP_STAGES = [

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMatrix } from "../src/engine/matrix";
+import { buildMatrix, matrixRanges } from "../src/engine/matrix";
 
 describe("rules matrix", () => {
   const cells = buildMatrix();
@@ -35,5 +35,19 @@ describe("rules matrix", () => {
       expect(c.stage).toBe("active_regular");
       expect(c.discountPct).toBeNull();
     }
+  });
+  it("each sample value sits inside the range it is shown as, and the ranges come from config", () => {
+    const r = matrixRanges();
+    expect(r.cart.map((x) => x.label)).toEqual(["Under $300", "$300 to $400", "Over $400"]);
+    expect(r.shop.map((x) => x.label)).toEqual(["Under $50", "$50 or more", "Not synced yet"]);
+    const [low, mid, high] = r.cart;
+    expect(low!.cents).toBeLessThan(r.bounds.vip);
+    expect(mid!.cents).toBeGreaterThanOrEqual(r.bounds.vip);
+    expect(mid!.cents).toBeLessThanOrEqual(r.bounds.capFrom);
+    expect(high!.cents).toBeGreaterThan(r.bounds.capFrom);
+    expect(r.shop[0]!.cents!).toBeLessThan(r.bounds.merch);
+    expect(r.shop[1]!.cents!).toBeGreaterThanOrEqual(r.bounds.merch);
+    // The samples are the values the matrix actually runs.
+    expect(r.cart.map((x) => x.value)).toEqual([...buildMatrix().reduce((s, c) => s.add(c.cart), new Set<string>())]);
   });
 });

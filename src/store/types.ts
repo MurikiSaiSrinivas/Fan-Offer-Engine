@@ -8,6 +8,8 @@ export interface MessageCopy {
   body: string;
   /** Who wrote it: the template, or the AI writer (phase 7). The card shows this. */
   source: "template" | "ai";
+  /** Set when the AI draft was thrown out and the template used instead: why, for the reviewer. */
+  fallbackNote?: string;
 }
 
 export interface PromoCode {

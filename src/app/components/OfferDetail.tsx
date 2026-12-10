@@ -132,7 +132,7 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
   }, [mode]);
 
   const { head, rest } = splitReason(o.reason);
-  const copyLabel = edited ? "Edited" : p.copy.source === "ai" ? "AI copy" : "Template copy";
+  const copyLabel = edited ? "Edited" : p.copy.source === "ai" ? "AI copy" : p.copy.fallbackNote ? "Template copy, AI draft rejected" : "Template copy";
   const left = expiresIn(p.expiresAt, now);
 
   return (
@@ -209,6 +209,7 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
           )}
 
           <MessagePreview channel={channel} team={teamName} to={p.fanId} subject={subject} body={body} label={copyLabel} editing={editing} onSubject={setSubject} onBody={setBody} />
+          {p.copy.fallbackNote && !edited && <p className="hint-line">{p.copy.fallbackNote}</p>}
           {isPromo && <p className="hint-line">The fan&apos;s single use code is created when you approve.</p>}
 
           {errors.map((e, i) => (

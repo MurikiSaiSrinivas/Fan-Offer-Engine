@@ -47,8 +47,11 @@ export default function Page() {
     const proposals = state.proposals.filter((p) => p.teamId === teamId);
     // "Already proposed" is not a decision for today: that offer is still in To review.
     const decisions = (run?.decisions ?? []).filter((d) => d.teamId === teamId && d.outcome !== "offer" && d.reason?.ruleId !== "already_proposed");
-    const review: Item[] = proposals
-      .filter((p) => p.status === "pending_review")
+    const pending = proposals.filter((p) => p.status === "pending_review");
+    // Watched offers wait in Waiting until their follow up date, then come back to the top of To review.
+    const parked = (p: Proposal) => !!p.watch && now < new Date(p.watch.until).getTime();
+    const review: Item[] = pending
+      .filter((p) => !parked(p))
       .sort(
         (a, b) =>
           Number(!!b.watch) - Number(!!a.watch) ||
@@ -57,7 +60,10 @@ export default function Page() {
       )
       .map((p) => ({ kind: "offer", id: p.id, p }));
     const asItem = (d: Decision): Item => ({ kind: "decision", id: d.candidateKey, d });
-    const waiting = decisions.filter((d) => d.outcome === "defer").map(asItem);
+    const waiting: Item[] = [
+      ...pending.filter(parked).map((p): Item => ({ kind: "offer", id: p.id, p })),
+      ...decisions.filter((d) => d.outcome === "defer").map(asItem),
+    ];
     const nooffer = decisions
       .filter((d) => d.outcome === "hold" || d.outcome === "skip")
       .sort((a, b) => Number(b.outcome === "hold") - Number(a.outcome === "hold"))
@@ -80,7 +86,9 @@ export default function Page() {
               ? `Covered by ${d.primaryCartId}'s offer`
               : p
                 ? p.status === "pending_review"
-                  ? `To review: ${offerTitle(p.final)}`
+                  ? p.watch && now < new Date(p.watch.until).getTime()
+                    ? `Waiting: watched until ${new Date(p.watch.until).toLocaleDateString([], { month: "short", day: "numeric" })}`
+                    : `To review: ${offerTitle(p.final)}`
                   : p.status === "holdout"
                     ? "Holdout group: no message, on purpose"
                     : `Reviewed: ${(STATUS_LABEL[p.status] ?? p.status).toLowerCase()}`
@@ -92,7 +100,7 @@ export default function Page() {
       })
       .sort((a, b) => a.id.localeCompare(b.id));
     return { review, waiting, nooffer, reviewed, all };
-  }, [state, teamId, run, rowsById]);
+  }, [state, teamId, run, rowsById, now]);
 
   const visible = useMemo(() => {
     if (!lists) return [];
@@ -153,7 +161,8 @@ export default function Page() {
   const openFrom = (c: Extract<Item, { kind: "cart" }>) => {
     if (c.otherTeam) return;
     if (c.p) {
-      switchTab(c.p.status === "pending_review" ? "review" : "reviewed");
+      const parked = !!c.p.watch && now < new Date(c.p.watch.until).getTime();
+      switchTab(c.p.status !== "pending_review" ? "reviewed" : parked ? "waiting" : "review");
       setSelected(c.p.id);
     } else {
       switchTab(c.d.outcome === "defer" ? "waiting" : "nooffer");
@@ -262,7 +271,7 @@ export default function Page() {
             </section>
           )}
           {run?.status === "halted" && <p className="banner danger">Run halted: {run.haltReason}</p>}
-          {run?.warnings.map((w, i) => (
+          {run?.warnings.filter((w) => !COPY_NOTE.test(w)).map((w, i) => (
             <p className="banner" key={i}>{w}</p>
           ))}
           {team && !team.enabled && <p className="banner">{team.displayName} is not live yet. Its carts are held until onboarding is verified.</p>}
@@ -356,7 +365,7 @@ function ListRow({ item, rowsById, on, now, onPick }: { item: Item; rowsById: Ma
         row={item.row}
         fanId={item.d.fanId}
         line={item.where}
-        tone={item.p ? item.p.final.offerType : item.d.outcome}
+        tone={cartTone(item, now)}
         covered={[]}
         on={on}
         onPick={onPick}
@@ -372,7 +381,7 @@ function ListRow({ item, rowsById, on, now, onPick }: { item: Item; rowsById: Ma
         row={rowsById.get(d.primaryCartId ?? d.cartIds[0]!)}
         fanId={d.fanId}
         line={`${RULE_SHORT[d.reason?.ruleId ?? ""] ?? d.reason?.ruleId}${next}`}
-        tone={d.outcome}
+        tone={d.outcome === "defer" ? "waiting" : d.outcome}
         covered={others(d.cartIds, d.primaryCartId ?? d.cartIds[0]!)}
         on={on}
         onPick={onPick}
@@ -385,21 +394,41 @@ function ListRow({ item, rowsById, on, now, onPick }: { item: Item; rowsById: Ma
   const due = !!p.watch && now >= new Date(p.watch.until).getTime();
   const changed = !!p.recheck?.changes.length;
   const how = o.channel === "sales_rep" ? "" : ` by ${o.channel}`;
-  const line = item.kind === "offer" ? `${offerTitle(o)}${how}` : `${p.outcome ? "Bought" : (STATUS_LABEL[p.status] ?? p.status)}: ${offerTitle(o).toLowerCase()}${how}`;
+  const parked = item.kind === "offer" && !!p.watch && !due;
+  const line =
+    item.kind === "offer"
+      ? `${parked ? `Watching until ${new Date(p.watch!.until).toLocaleDateString([], { month: "short", day: "numeric" })}: ` : ""}${offerTitle(o)}${how}`
+      : `${p.outcome ? "Bought" : (STATUS_LABEL[p.status] ?? p.status)}: ${offerTitle(o).toLowerCase()}${how}`;
   return (
     <Stub
       id={primary}
       row={rowsById.get(primary)}
       fanId={p.fanId}
       line={line}
-      tone={o.offerType}
+      tone={item.kind === "offer" ? (parked ? "waiting" : "review") : proposalTone(p)}
       covered={others(p.cartIds, primary)}
-      flag={item.kind === "offer" ? (due ? "due" : changed ? "changed" : p.watch ? "watch" : null) : null}
+      flag={item.kind === "offer" ? (due ? "due" : changed ? "changed" : null) : null}
       on={on}
       onPick={onPick}
     />
   );
 }
+
+/** The dot means one thing everywhere: where the cart stands, never the offer type. */
+function proposalTone(p: Proposal): string {
+  if (p.outcome || p.status === "sent" || p.status === "closed") return "done";
+  if (p.status === "holdout") return "skip";
+  return p.status === "pending_review" ? "review" : "stopped";
+}
+function cartTone(c: Extract<Item, { kind: "cart" }>, now: number): string {
+  if (c.otherTeam) return "skip";
+  if (c.d.cartIds.length > 1 && c.cartId !== c.d.primaryCartId) return "covered";
+  if (c.p) return c.p.status === "pending_review" && c.p.watch && now < new Date(c.p.watch.until).getTime() ? "waiting" : proposalTone(c.p);
+  return c.d.outcome === "defer" ? "waiting" : c.d.outcome;
+}
+
+/** Run warnings about AI copy falling back to the template: shown on the message itself instead. */
+const COPY_NOTE = /^[^:]+: Writer/;
 
 const OUTCOME_HEAD: Record<string, string> = {
   hold: "Held: needs a fix before anything goes out.",

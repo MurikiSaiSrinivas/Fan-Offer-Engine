@@ -1,27 +1,26 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { MATRIX_DIMENSIONS, MatrixCell } from "@/engine/matrix";
+import type { MATRIX_DIMENSIONS, MatrixCell, matrixRanges } from "@/engine/matrix";
 
 type Dims = typeof MATRIX_DIMENSIONS;
+type Ranges = ReturnType<typeof matrixRanges>;
 
 
 export default function MatrixPage() {
-  const [data, setData] = useState<{ dimensions: Dims; cells: MatrixCell[] } | null>(null);
+  const [data, setData] = useState<{ dimensions: Dims; ranges: Ranges; cells: MatrixCell[] } | null>(null);
   const [cart, setCart] = useState("$90");
   const [shop, setShop] = useState("$80");
   const [picked, setPicked] = useState<MatrixCell | null>(null);
   useEffect(() => void fetch("/api/matrix").then((r) => r.json()).then(setData), []);
 
   const shown = useMemo(() => data?.cells.filter((c) => c.cart === cart && c.shop === shop) ?? [], [data, cart, shop]);
-  const totals = useMemo(() => {
-    const t = new Map<string, number>();
-    for (const c of data?.cells ?? []) t.set(c.label, (t.get(c.label) ?? 0) + 1);
-    return [...t.entries()].sort((a, b) => b[1] - a[1]);
-  }, [data]);
 
   if (!data) return <p className="empty">Loading</p>;
   const D = data.dimensions;
+  const R = data.ranges;
+  const cartRange = R.cart.find((r) => r.value === cart)!;
+  const shopRange = R.shop.find((r) => r.value === shop)!;
   const cell = (stage: string, sold: string, days: number) => shown.find((c) => c.stage === stage && c.sold === sold && c.days === days)!;
 
   return (
@@ -36,19 +35,13 @@ export default function MatrixPage() {
         </div>
       </header>
       <main className="matrix-page">
-        <p className="hint-line">
-          {data.cells.length} combinations: {D.stage.length} fan types, {D.sold.length} sold levels, {D.days.length} timings, {D.cart.length} cart values and {D.shop.length} shop spends. All with email consent, a cart 10 hrs old and no past offers.
-        </p>
-        <p className="totals">
-          {totals.map(([label, n]) => (
-            <span key={label}><b>{n}</b>{label}</span>
-          ))}
-        </p>
-        <div className="controls-row">
-          <label>Cart value <select value={cart} onChange={(e) => setCart(e.target.value)}>{D.cart.map((v) => <option key={v}>{v}</option>)}</select></label>
-          <label>Shop spend, 12 mo <select value={shop} onChange={(e) => setShop(e.target.value)}>{D.shop.map((v) => <option key={v}>{v}</option>)}</select></label>
-          <span className="hint-line">Click a cell for the reason.</span>
+        <div className="ranges">
+          <Seg label="Cart value" options={R.cart} value={cart} onChange={setCart} />
+          <Seg label="Shop spend, last 12 months" options={R.shop} value={shop} onChange={setShop} />
         </div>
+        <p className="range-note">
+          {cartRange.hint} {shopRange.hint} Click any box for the full reason.
+        </p>
         <div style={{ overflowX: "auto" }}>
           <table className="matrix-grid">
             <thead>
@@ -84,11 +77,26 @@ export default function MatrixPage() {
         {picked && (
           <section className="matrix-pick">
             <h3>{D.stage.find((s) => s.id === picked.stage)?.label}: {picked.label}</h3>
-            <p className="hint-line">{picked.sold} sold, {picked.days} days out, {picked.cart} cart, {picked.shop} shop spend</p>
+            <p className="hint-line">{picked.sold} sold, {picked.days} days out, {R.cart.find((r) => r.value === picked.cart)?.label.toLowerCase()} cart, shop spend {R.shop.find((r) => r.value === picked.shop)?.label.toLowerCase()}</p>
             <p>{picked.reason}</p>
           </section>
         )}
       </main>
+    </div>
+  );
+}
+
+function Seg({ label, options, value, onChange }: { label: string; options: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="seg-group" role="radiogroup" aria-label={label}>
+      <span className="seg-label">{label}</span>
+      <div className="seg">
+        {options.map((o) => (
+          <button key={o.value} role="radio" aria-checked={o.value === value} className={o.value === value ? "on" : ""} onClick={() => onChange(o.value)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
