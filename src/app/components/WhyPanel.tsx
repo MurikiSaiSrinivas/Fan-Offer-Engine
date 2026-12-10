@@ -13,10 +13,10 @@ const STAGES = [
   ["unknown", "History unknown"],
 ] as const;
 const SOLD = [
-  ["lt40", "Under 40%"],
-  ["40to60", "40 to 60%"],
-  ["60to85", "60 to 85%"],
-  ["85plus", "85%+"],
+  ["lt40", "Slow: under 40% sold"],
+  ["40to60", "Slow: 40 to 60% sold"],
+  ["60to85", "Selling: 60 to 85%"],
+  ["85plus", "Fast: 85%+ sold"],
   ["missing", "Missing"],
 ] as const;
 const DAYS = [

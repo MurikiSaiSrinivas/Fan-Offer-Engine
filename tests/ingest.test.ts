@@ -60,6 +60,12 @@ describe("stale cart ingest on the sample", () => {
     expect(c.notes.join(" ")).toMatch(/Guest cart C-1008 matched to F-511/);
   });
 
+  it("builds the offer on the account cart, not the later guest checkout, when they tie", () => {
+    const c = byFan["F-511"]!;
+    expect(c.primary.cartId).toBe("C-1002");
+    expect(c.primaryWhy).toMatch(/own account cart, so it wins over the guest checkout/);
+  });
+
   it("keeps the onboarding team's shop gap as non critical", () => {
     expect(byFan["F-618"]!.dataGaps).toEqual([{ field: "Shop Spend (12 mo)", raw: "Not synced", critical: false }]);
   });

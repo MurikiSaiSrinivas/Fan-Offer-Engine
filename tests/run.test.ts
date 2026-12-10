@@ -82,7 +82,7 @@ describe("approve and send", () => {
     const bad = await approveProposal(store, delivery(store), p.id, { discountPct: 20, body: "Use {{CODE}} for 20% off." }, later(1));
     expect(bad.ok).toBe(false);
     expect(proposalFor(store, "F-511").status).toBe("pending_review");
-    const staleSubject = await approveProposal(store, delivery(store), p.id, { discountPct: 12, body: "Use {{CODE}} for 12% off." }, later(1));
+    const staleSubject = await approveProposal(store, delivery(store), p.id, { discountPct: 12, subject: "5% off your seats", body: "Use {{CODE}} for 12% off." }, later(1));
     expect(staleSubject).toMatchObject({ ok: false, errors: [expect.stringMatching(/mentions 5%/)] });
     const good = await approveProposal(store, delivery(store), p.id, { discountPct: 12, subject: "12% off your seats", body: "Use {{CODE}} for 12% off." }, later(1));
     expect(good.ok).toBe(true);

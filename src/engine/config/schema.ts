@@ -103,6 +103,18 @@ export const TeamConfigSchema = z
       maxDiscountShare: z.number().min(0).max(1),
     }),
 
+    /** How the club sounds in every fan message: the AI and the template both follow it. */
+    voice: z.object({
+      /** Short name fans use, e.g. "Seawolves". */
+      nickname: z.string().min(1),
+      /** Opening line of an email, e.g. "Hi there,". No names: the export has none. */
+      greeting: z.string().min(1),
+      /** Closing of an email, e.g. "See you at the match, the Seawolves ticket team". */
+      signOff: z.string().min(1),
+      /** One line on tone for the AI writer. */
+      tone: z.string().min(1),
+    }),
+
     theme: z.object({
       primary: hexColor,
       accent: hexColor,

@@ -3,7 +3,7 @@
 // sent here; a human approves every message in v1.
 
 import { randomUUID } from "node:crypto";
-import type { CopyWriter } from "../adapters/copy/copyWriter";
+import { type CopyWriter, fanFacts } from "../adapters/copy/copyWriter";
 import { templateCopyWriter } from "../adapters/copy/template";
 import { historyFrom } from "../store/history";
 import type { MessageCopy, Proposal, RunRecord, Store, StoreData } from "../store/types";
@@ -87,7 +87,15 @@ function bucket(key: string): number {
 
 export async function writeCopy(writer: CopyWriter, c: Candidate, d: Decision): Promise<{ copy: MessageCopy; note?: string }> {
   const team = getTeamConfig(c.teamId)!;
-  const input = { team, offer: d.offer!, matchLabel: c.primary.matchLabel, section: c.primary.section, seats: c.primary.seats };
+  const input = {
+    team,
+    offer: d.offer!,
+    matchLabel: c.primary.matchLabel,
+    section: c.primary.section,
+    seats: c.primary.seats,
+    daysUntilMatch: c.primary.daysUntilMatch,
+    fan: fanFacts(c.profile, d.offer!.stage, c.primary.source),
+  };
   try {
     const copy = await writer.write(input);
     const problems = copyViolations(copy, d.offer!);

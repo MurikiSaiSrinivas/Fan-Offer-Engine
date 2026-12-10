@@ -1,7 +1,7 @@
 // One person, one match, one candidate. Carts for the same fan and match are
 // merged; the offer is built on the cart in the slowest selling section
 // (where an empty seat is the real cost), then the higher value, then the
-// most recent.
+// fan's own account cart over a guest checkout, then the most recent.
 
 import type { Candidate, DataGap, IngestIssue, NormalizedCart, TriggerId } from "../model/types";
 import { effectiveFanId } from "./identity";
@@ -12,7 +12,8 @@ export function choosePrimary(carts: NormalizedCart[]): { primary: NormalizedCar
   const sold = (c: NormalizedCart) => c.sectionSoldPct ?? Infinity;
   const value = (c: NormalizedCart) => c.cartValueCents ?? -1;
   const hours = (c: NormalizedCart) => c.abandonedHoursAgo ?? Infinity;
-  const sorted = [...carts].sort((a, b) => sold(a) - sold(b) || value(b) - value(a) || hours(a) - hours(b));
+  const guest = (c: NormalizedCart) => Number(c.isGuest);
+  const sorted = [...carts].sort((a, b) => sold(a) - sold(b) || value(b) - value(a) || guest(a) - guest(b) || hours(a) - hours(b));
   const [a, b] = sorted as [NormalizedCart, NormalizedCart | undefined];
   if (!b) return { primary: a, why: "single cart" };
   const soldText = (c: NormalizedCart) => `${c.section}, ${c.sectionSoldPct === null ? "sold % missing" : `${c.sectionSoldPct}% sold`}`;
@@ -23,7 +24,9 @@ export function choosePrimary(carts: NormalizedCart[]): { primary: NormalizedCar
       ? `${a.cartId} is in the slowest selling section (${soldText(a)}, vs ${others.map((o) => `${o.cartId} in ${soldText(o)}`).join("; ")}). An empty seat there is the real loss; the faster section will likely sell anyway.`
       : value(a) !== value(b)
         ? `Both sections sell at the same pace, so ${a.cartId} wins on value (${money(a)} vs ${others.map((o) => `${o.cartId} at ${money(o)}`).join("; ")}).`
-        : `Same section speed and value, so the most recent cart, ${a.cartId}, wins.`;
+        : guest(a) !== guest(b)
+          ? `Same section and value. ${a.cartId} is the fan's own account cart, so it wins over the guest checkout.`
+          : `Same section speed and value, so the most recent cart, ${a.cartId}, wins.`;
   return { primary: a, why };
 }
 

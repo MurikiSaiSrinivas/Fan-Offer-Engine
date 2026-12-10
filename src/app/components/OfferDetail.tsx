@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { rewriteDiscount } from "@/engine/guardrails/copyChecks";
 import { OFFER_TYPES, type MessagingChannel, type OfferDecision, type RawCartRow } from "@/engine/model/types";
 import type { Proposal } from "@/store/types";
-import { channelLabel, expiresIn, FanType, OFFER_LABEL, OfferPill, offerTitle, Scenario, shortMatch } from "./shared";
+import { channelLabel, expiresIn, FanType, MessagePreview, OFFER_LABEL, offerTitle, Scenario, shortMatch, splitReason } from "./shared";
 import { WhyPanel } from "./WhyPanel";
 
 type OfferType = OfferDecision["offerType"];
@@ -17,11 +17,12 @@ interface Props {
   codeExpiryHours: number;
   now: number;
   stageRules: { stage: string; rule: string }[];
+  teamName: string;
   /** advance: move to the next item in the queue (after approve or reject). */
   onDone: (advance: boolean) => void;
 }
 
-export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, codeExpiryHours, now, stageRules, onDone }: Props) {
+export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, codeExpiryHours, now, stageRules, teamName, onDone }: Props) {
   const o = p.proposed;
   const [type, setType] = useState<OfferType>(o.offerType);
   const [channel, setChannel] = useState<OfferDecision["channel"]>(o.channel);
@@ -30,7 +31,6 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
   const [subject, setSubject] = useState(p.copy.subject ?? "");
   const [body, setBody] = useState(p.copy.body);
   const [consent, setConsent] = useState<{ email: boolean | null; push: boolean | null } | null>(null);
-  const [showMessage, setShowMessage] = useState(false);
   const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState<"idle" | "confirm" | "reject" | "watch">("idle");
   const [reason, setReason] = useState("");
@@ -79,7 +79,6 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
     setAddOn(json.final.addOn);
     setDiscount(json.final.discountPct ?? 0);
     setConsent(json.consent);
-    setShowMessage(true);
   }
 
   // Move the offer onto another merged cart. Returns an error message, or null when it worked.
@@ -118,28 +117,40 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
   const otherChannel: MessagingChannel | null = channel === "email" ? "push" : channel === "push" ? "email" : null;
   const canSwitchChannel = otherChannel && consent?.[otherChannel] !== false;
 
+  // A approve, E edit, R reject, Escape back. Ignored while typing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input, textarea, select") || e.metaKey || e.ctrlKey) return;
+      if (e.key === "Escape") setMode("idle");
+      if (mode !== "idle") return;
+      if (e.key === "a") setMode("confirm");
+      if (e.key === "e") setEditing((x) => !x);
+      if (e.key === "r") setMode("reject");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode]);
+
+  const { head, rest } = splitReason(o.reason);
+  const copyLabel = edited ? "Edited" : p.copy.source === "ai" ? "AI copy" : "Template copy";
+  const left = expiresIn(p.expiresAt, now);
+
   return (
     <article className="detail">
-      <header className="detail-head">
-        <div>
-          <h2>{p.fanId}</h2>
-          <div className="sub">
-            <FanType stage={o.stage} why={o.stageWhy} rules={stageRules} />, {shortMatch(p.matchLabel)}
-            {p.cartIds.length > 1 ? `, ${p.cartIds.length} carts merged` : ""}
-          </div>
-        </div>
-        <div className="head-right">
-          <span className={`left ${expiresIn(p.expiresAt, now).startsWith("expired") ? "late" : ""}`}>{expiresIn(p.expiresAt, now)}</span>
-          {p.watch && <span className={`watch-tag ${followUpDue ? "due" : ""}`}>{followUpDue ? "Follow up due" : `Watching until ${new Date(p.watch.until).toLocaleDateString([], { month: "short", day: "numeric" })}`}</span>}
-        </div>
+      <header className="who-block">
+        <h2>{head}</h2>
+        {rest && <p className="why-line">{rest}</p>}
+        <p className="sub">
+          {p.fanId}, <FanType stage={o.stage} why={o.stageWhy} rules={stageRules} />, {cart?.section ? `${cart.section}, ` : ""}
+          {shortMatch(p.matchLabel)}
+          {p.watch && (
+            <span className={`watch-tag ${followUpDue ? "due" : ""}`}>
+              {followUpDue ? "Follow up due" : `Watching until ${new Date(p.watch.until).toLocaleDateString([], { month: "short", day: "numeric" })}`}
+            </span>
+          )}
+        </p>
       </header>
 
-      <div className="verdict">
-        <OfferPill type={type}>{offerTitle(current)}</OfferPill>
-        <span className="by">by {channelLabel(channel)}</span>
-        {typeChanged && <span className="changed">changed from {offerTitle(o).toLowerCase()}</span>}
-      </div>
-      <p className="reason">{o.reason}</p>
       <Scenario cart={cart} />
       {p.rebase && (
         <div className="moved">
@@ -150,7 +161,6 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
         </div>
       )}
       {p.watch?.note && <p className="watch-note">Watching because: {p.watch.note}</p>}
-
       {!!p.recheck?.changes.length && (
         <div className="recheck">
           <p><b>Changed since this was proposed</b></p>
@@ -167,119 +177,116 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
         </div>
       )}
 
-      <section className="message-block">
-        <div className="message-bar">
-          <button className="disclose" aria-expanded={showMessage || editing} onClick={() => setShowMessage(!showMessage)} disabled={editing}>
-            {isTask ? "Task for the salesperson" : `Message by ${channelLabel(channel)}`}
-            <span className="preview">{!(showMessage || editing) && (channel === "email" && subject ? subject : body.slice(0, 70) + (body.length > 70 ? "…" : ""))}</span>
-          </button>
-          <span className={`source ${p.copy.source}`}>{edited ? "Edited" : p.copy.source === "ai" ? "AI copy" : "Template"}</span>
-          <button className="btn-link" onClick={() => setEditing(!editing)}>{editing ? "Done editing" : "Edit offer"}</button>
+      <div className="work">
+        <div className="work-main">
+          {editing && (
+            <div className="editor">
+              <label>
+                Offer
+                <select value={type} disabled={busy} onChange={(e) => changeType(e.target.value as OfferType)}>
+                  {OFFER_TYPES.map((t) => (
+                    <option key={t} value={t}>{OFFER_LABEL[t]}{t === o.offerType ? " (proposed)" : ""}</option>
+                  ))}
+                </select>
+              </label>
+              {isPromo && (
+                <label>
+                  Discount
+                  <span className="pct"><input type="number" min={1} max={maxDiscountPct} value={discount} onChange={(e) => changeDiscount(Number(e.target.value))} />%</span>
+                </label>
+              )}
+              {otherChannel && (
+                <button className="btn-link" disabled={busy || !canSwitchChannel} onClick={() => changeType(type, otherChannel)} title={canSwitchChannel ? "" : `Fan has not opted in to ${otherChannel}`}>
+                  Send by {otherChannel} instead
+                </button>
+              )}
+              <p className="hint-line">
+                {isPromo
+                  ? `${o.offerType === "promo_code" ? `Rules proposed ${o.discountPct}%.` : "The rules did not propose a code."} Cap is ${maxDiscountPct}% and $40 per order. The text follows the discount.`
+                  : "Changing the offer loads matching text."}
+              </p>
+            </div>
+          )}
+
+          <MessagePreview channel={channel} team={teamName} to={p.fanId} subject={subject} body={body} label={copyLabel} editing={editing} onSubject={setSubject} onBody={setBody} />
+          {isPromo && <p className="hint-line">The fan&apos;s single use code is created when you approve.</p>}
+
+          {errors.map((e, i) => (
+            <p className="error" key={i}>{e}</p>
+          ))}
+          {mode === "confirm" && (
+            <div className="confirm-box">
+              <p>
+                {isTask
+                  ? "This creates a call task in the sales queue."
+                  : `Send ${isPromo ? `a ${discount}% code` : type === "merch_addon" ? "a reminder with the add-on" : type === "loyalty_perk" ? "a reminder with the loyalty perk" : "a reminder"} to ${p.fanId} by ${channel} now.`}
+                {isPromo && ` The code works once, only for this fan and match, and expires ${codeExpiryHours} hrs after sending.`}
+              </p>
+              {(needsNote || typeChanged) && (
+                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={needsNote ? "Why does this fan get a code? (required)" : "Why change the offer? (optional)"} />
+              )}
+              <div className="action-row">
+                <button className="btn btn-primary" autoFocus disabled={busy || (needsNote && !note.trim())} onClick={approve}>{busy ? "Sending" : "Confirm"}</button>
+                <button className="btn btn-quiet" disabled={busy} onClick={() => setMode("idle")}>Back</button>
+              </div>
+            </div>
+          )}
+          {mode === "reject" && (
+            <div className="confirm-box reject">
+              <div className="action-row">
+                <select value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reject reason" autoFocus>
+                  <option value="">Why reject?</option>
+                  {rejectReasons.map((r) => (
+                    <option key={r}>{r}</option>
+                  ))}
+                </select>
+                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={reason === "Other" ? "Note (required)" : "Note (optional)"} />
+              </div>
+              <div className="action-row">
+                <button className="btn btn-danger" disabled={busy || !reason || (reason === "Other" && !note.trim())} onClick={() => post(`/api/proposals/${p.id}/reject`, { reason, note: note || undefined }, true)}>Reject</button>
+                <button className="btn btn-quiet" disabled={busy} onClick={() => setMode("idle")}>Back</button>
+              </div>
+            </div>
+          )}
+          {mode === "watch" && (
+            <div className="confirm-box watch">
+              <div className="action-row">
+                <label>Follow up on <input type="date" value={watchUntil} onChange={(e) => setWatchUntil(e.target.value)} /></label>
+                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why watch it? (optional)" />
+              </div>
+              <p className="hint-line">It stays at the top and is rechecked every run. While it waits, this fan gets no other offer.</p>
+              <div className="action-row">
+                <button className="btn btn-primary" disabled={busy} onClick={() => post(`/api/proposals/${p.id}/watch`, { until: new Date(`${watchUntil}T09:00:00`).toISOString(), note: note || undefined }, false)}>Watch</button>
+                <button className="btn btn-quiet" onClick={() => setMode("idle")}>Back</button>
+              </div>
+            </div>
+          )}
         </div>
 
-        {editing && (
-          <div className="editor">
-            <label>
-              Offer
-              <select value={type} disabled={busy} onChange={(e) => changeType(e.target.value as OfferType)}>
-                {OFFER_TYPES.map((t) => (
-                  <option key={t} value={t}>{OFFER_LABEL[t]}{t === o.offerType ? " (proposed)" : ""}</option>
-                ))}
-              </select>
-            </label>
-            {isPromo && (
-              <label>
-                Discount
-                <span className="pct"><input type="number" min={1} max={maxDiscountPct} value={discount} onChange={(e) => changeDiscount(Number(e.target.value))} />%</span>
-              </label>
-            )}
-            {otherChannel && (
-              <button className="btn-link" disabled={busy || !canSwitchChannel} onClick={() => changeType(type, otherChannel)} title={canSwitchChannel ? "" : `Fan has not opted in to ${otherChannel}`}>
-                Send by {otherChannel} instead
-              </button>
-            )}
-            <p className="hint-line">
-              {isPromo
-                ? `${o.offerType === "promo_code" ? `Rules proposed ${o.discountPct}%.` : "The rules did not propose a code."} Cap is ${maxDiscountPct}% and $40 per order. The text follows the discount.`
-                : "Changing the offer loads matching text."}
-            </p>
-          </div>
-        )}
+        <aside className="side">
+          <button className="act go" disabled={busy || mode !== "idle"} onClick={() => setMode("confirm")}>{isTask ? "Approve task" : "Approve and send"}<kbd>A</kbd></button>
+          <button className={`act ${editing ? "pressed" : ""}`} disabled={busy} onClick={() => setEditing(!editing)}>{editing ? "Done editing" : "Edit"}<kbd>E</kbd></button>
+          <button className="act" disabled={busy || mode !== "idle"} onClick={() => setMode("reject")}>Reject<kbd>R</kbd></button>
+          {p.watch ? (
+            <button className="act quiet" disabled={busy} onClick={() => post(`/api/proposals/${p.id}/watch`, { until: null }, false)}>Stop watching</button>
+          ) : (
+            <button className="act quiet" disabled={busy || mode !== "idle"} onClick={() => setMode("watch")}>Watch</button>
+          )}
+          <dl className="facts">
+            <div><dt>Offer</dt><dd>{offerTitle(current)}{typeChanged ? " (changed)" : ""}</dd></div>
+            <div><dt>Goes by</dt><dd>{channelLabel(channel)}</dd></div>
+            {isPromo && <div><dt>Limits</dt><dd>within {maxDiscountPct}%, $40</dd></div>}
+            {cart?.cartValue && <div><dt>Cart value</dt><dd>{cart.cartValue}</dd></div>}
+            {p.cartIds.length > 1 && <div><dt>Covers</dt><dd>{p.cartIds.length} carts</dd></div>}
+            <div><dt>Review by</dt><dd className={left === "expired" ? "late" : ""}>{left}</dd></div>
+          </dl>
+        </aside>
+      </div>
 
-        {(showMessage || editing) && (
-          <div className="message">
-            {channel === "email" && (editing ? <input value={subject} onChange={(e) => setSubject(e.target.value)} aria-label="Subject" /> : <p className="subject">{subject}</p>)}
-            {editing ? <textarea value={body} onChange={(e) => setBody(e.target.value)} aria-label="Message" /> : <p className="body">{body}</p>}
-            {isPromo && <p className="hint-line">{"{{CODE}}"} becomes a single use code for this fan when you approve.</p>}
-          </div>
-        )}
-      </section>
-
-      <WhyPanel decision={p.decision} rows={rows} drivers={o.drivers} actual={o} onUseCart={useCart} />
-
-      <footer className="actions">
-        {errors.map((e, i) => (
-          <p className="error" key={i}>{e}</p>
-        ))}
-        {mode === "idle" && (
-          <div className="action-row">
-            <button className="btn btn-primary" disabled={busy} onClick={() => setMode("confirm")}>{isTask ? "Approve task" : "Approve and send"}</button>
-            <button className="btn" disabled={busy} onClick={() => setMode("reject")}>Reject</button>
-            {p.watch ? (
-              <button className="btn btn-quiet" disabled={busy} onClick={() => post(`/api/proposals/${p.id}/watch`, { until: null }, false)}>Stop watching</button>
-            ) : (
-              <button className="btn btn-quiet" disabled={busy} onClick={() => setMode("watch")}>Watch</button>
-            )}
-          </div>
-        )}
-        {mode === "confirm" && (
-          <div className="confirm-box">
-            <p>
-              {isTask
-                ? "This creates a call task in the sales queue."
-                : `Send ${isPromo ? `a ${discount}% code` : type === "merch_addon" ? "a reminder with the add-on" : type === "loyalty_perk" ? "a reminder with the loyalty perk" : "a reminder"} to ${p.fanId} by ${channel} now.`}
-              {isPromo && ` The code works once, only for this fan and match, and expires ${codeExpiryHours} hrs after sending.`}
-            </p>
-            {(needsNote || typeChanged) && (
-              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={needsNote ? "Why does this fan get a code? (required)" : "Why change the offer? (optional)"} />
-            )}
-            <div className="action-row">
-              <button className="btn btn-primary" disabled={busy || (needsNote && !note.trim())} onClick={approve}>{busy ? "Sending" : "Confirm"}</button>
-              <button className="btn btn-quiet" disabled={busy} onClick={() => setMode("idle")}>Back</button>
-            </div>
-          </div>
-        )}
-        {mode === "reject" && (
-          <div className="confirm-box reject">
-            <div className="action-row">
-              <select value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reject reason">
-                <option value="">Why reject?</option>
-                {rejectReasons.map((r) => (
-                  <option key={r}>{r}</option>
-                ))}
-              </select>
-              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={reason === "Other" ? "Note (required)" : "Note (optional)"} />
-            </div>
-            <div className="action-row">
-              <button className="btn btn-danger" disabled={busy || !reason || (reason === "Other" && !note.trim())} onClick={() => post(`/api/proposals/${p.id}/reject`, { reason, note: note || undefined }, true)}>Reject</button>
-              <button className="btn btn-quiet" disabled={busy} onClick={() => setMode("idle")}>Back</button>
-            </div>
-          </div>
-        )}
-        {mode === "watch" && (
-          <div className="confirm-box watch">
-            <div className="action-row">
-              <label>Follow up on <input type="date" value={watchUntil} onChange={(e) => setWatchUntil(e.target.value)} /></label>
-              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why watch it? (optional)" />
-            </div>
-            <p className="hint-line">It stays at the top and is rechecked every run. While it waits, this fan gets no other offer.</p>
-            <div className="action-row">
-              <button className="btn btn-primary" disabled={busy} onClick={() => post(`/api/proposals/${p.id}/watch`, { until: new Date(`${watchUntil}T09:00:00`).toISOString(), note: note || undefined }, false)}>Watch</button>
-              <button className="btn btn-quiet" onClick={() => setMode("idle")}>Back</button>
-            </div>
-          </div>
-        )}
-      </footer>
+      <details className="proof">
+        <summary>Where this lands in the rules, and the cart data</summary>
+        <WhyPanel decision={p.decision} rows={rows} drivers={o.drivers} actual={o} onUseCart={useCart} />
+      </details>
     </article>
   );
 }

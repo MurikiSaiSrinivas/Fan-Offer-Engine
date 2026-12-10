@@ -5,7 +5,7 @@
 
 import OpenAI from "openai";
 import { CODE_PLACEHOLDER } from "../../engine/guardrails/copyChecks";
-import type { CopyInput, CopyWriter } from "./copyWriter";
+import { type CopyInput, type CopyWriter, fanStory } from "./copyWriter";
 
 const SCHEMA = {
   type: "object",
@@ -17,20 +17,29 @@ const SCHEMA = {
   required: ["subject", "body"],
 } as const;
 
-const INSTRUCTIONS = `You write short win back messages for a pro sports team's ticketing.
+const INSTRUCTIONS = `You write win back messages for a pro sports team's ticket office, to fans who left seats in their cart.
 The offer is already decided. Never change it, never add a deal, never invent facts.
-Rules:
-- promo_code: include the exact placeholder ${CODE_PLACEHOLDER} where the code goes, and mention only the given discount percentage. Say the code is personal and when it expires.
+
+Make it feel written for this one fan:
+- Write as the club, in the voice described in voice.tone. Open emails with voice.greeting and end with voice.signOff, each on its own line.
+- Use fanStory: pick the one or two details that matter most and say them warmly, in second person ("this would be your first Seawolves match"). Never list them like a record.
+- Lead with what the fan was about to do: their seats, their section, the match and how soon it is.
+- One clear ask: finish the order. Make it easy, not pushy.
+
+Offer rules:
+- promo_code: include the exact placeholder ${CODE_PLACEHOLDER} where the code goes, and mention only the given discount percentage. Say it is just for them and when it expires.
 - reminder, merch_addon: no percentages, and never the words discount, promo, coupon, code, or free.
 - merch_addon: suggest the add-on item at full price.
 - loyalty_perk: thank the fan for being a regular and mention the perk exactly as given. It is not a price cut. No percentages, never the words discount, promo, coupon or code.
-- sales_task: an internal note to a salesperson, not to the fan. No percentages, no deal words. Follow salesGoal.
-- push: one or two sentences, under 200 characters, subject null.
-- email: subject under 60 characters, body under 450 characters.
-- Use only the facts given. Never mention a stadium, venue, city, opponent detail, date or price that is not in the facts.
+- sales_task: an internal note to a salesperson, not to the fan: who the fan is (use fanStory and the facts), and what the call should do (salesGoal). No greeting or sign off. No percentages, no deal words.
+
+Limits:
+- push: one or two short sentences, 180 characters at most in total, subject null, no greeting or sign off. Pick only the single most personal detail.
+- email: subject under 60 characters, body under 550 characters including greeting and sign off.
+- Use only the facts given. Never mention a stadium, venue, city, opponent, date, price or amount that is not in the facts.
 - Never say seats are saved, held or reserved. They are not.
 - Never mention how full a section is as a number.
-- Friendly, plain, no hype, no emojis, no dashes.`;
+- Plain words, no hype, no emojis, no dashes.`;
 
 type CreateFn = (params: {
   model: string;
@@ -48,9 +57,13 @@ export function openAICopyWriter(opts: { apiKey?: string; model: string; create?
     })();
 
   return {
-    async write({ team, offer, matchLabel, section, seats }: CopyInput) {
+    async write({ team, offer, matchLabel, section, seats, daysUntilMatch, fan }: CopyInput) {
       const facts = {
         team: team.displayName,
+        voice: team.voice,
+        fanStory: fanStory(fan, team),
+        startedIn: fan.startedIn,
+        daysUntilMatch,
         offerType: offer.offerType,
         channel: offer.channel,
         discountPct: offer.discountPct,

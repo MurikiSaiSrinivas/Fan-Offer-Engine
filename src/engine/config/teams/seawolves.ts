@@ -57,6 +57,13 @@ export const seawolves = {
     maxDiscountShare: 0.5,
   },
 
+  voice: {
+    nickname: "Seawolves",
+    greeting: "Hi there,",
+    signOff: "See you at the match,\nThe Seawolves ticket team",
+    tone: "Warm and proud of the club, like a friendly box office that is glad to see you. Plain words, short sentences.",
+  },
+
   theme: {
     primary: "#002B5C", // navy
     accent: "#65B446", // green

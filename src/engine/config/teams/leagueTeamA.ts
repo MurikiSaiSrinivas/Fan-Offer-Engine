@@ -12,6 +12,12 @@ export const leagueTeamA = {
   exportLabels: ["League team (onboarding)"],
   enabled: false,
   disabledReason: "Team is still onboarding: shop data not synced and consent import not verified.",
+  voice: {
+    nickname: "League Team A",
+    greeting: "Hi there,",
+    signOff: "See you at the match,\nThe ticket team",
+    tone: "Friendly and plain.",
+  },
   theme: {
     primary: "#3A3F47",
     accent: "#8A939E",

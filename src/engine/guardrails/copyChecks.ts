@@ -6,7 +6,7 @@ import type { OfferDecision } from "../model/types";
 import type { MessageCopy } from "../../store/types";
 
 export const CODE_PLACEHOLDER = "{{CODE}}";
-const MAX_LEN = { email: 600, push: 240, sales_rep: 600 } as const;
+const MAX_LEN = { email: 700, push: 240, sales_rep: 600 } as const;
 
 export function copyViolations(copy: MessageCopy, offer: OfferDecision): string[] {
   const v: string[] = [];

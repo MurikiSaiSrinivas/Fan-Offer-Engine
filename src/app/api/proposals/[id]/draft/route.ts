@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { fanFacts } from "@/adapters/copy/copyWriter";
 import { templateCopyWriter } from "@/adapters/copy/template";
 import { getTeamConfig } from "@/engine/config";
 import { applyEdits } from "@/engine/review";
@@ -19,7 +20,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const data = store.read();
   const p = data.proposals.find((x) => x.id === id);
   if (!p) return NextResponse.json({ ok: false, errors: ["Proposal not found."] }, { status: 404 });
-  const consent = data.profiles[`${p.teamId}|${p.fanId}`]?.consent ?? { email: null, push: null };
+  const profile = data.profiles[`${p.teamId}|${p.fanId}`];
+  const consent = profile?.consent ?? { email: null, push: null };
   const applied = applyEdits(p, parsed.data, consent);
   if ("errors" in applied) return NextResponse.json({ ok: false, errors: applied.errors }, { status: 422 });
   const cart = currentDataset().days.flatMap((d) => d.rows).find((r) => r.cartId === p.decision.primaryCartId);
@@ -29,6 +31,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     matchLabel: p.matchLabel,
     section: cart?.section ?? "your section",
     seats: cart ? Number(cart.seats) || null : null,
+    daysUntilMatch: Number(/in (\d+) day/.exec(p.matchLabel)?.[1] ?? NaN) || null,
+    fan: fanFacts(profile, applied.final.stage, /app/i.test(cart?.source ?? "") ? "app" : "web"),
   });
   return NextResponse.json({ ok: true, final: applied.final, copy, consent });
 }

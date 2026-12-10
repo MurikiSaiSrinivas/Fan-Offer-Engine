@@ -31,7 +31,7 @@ export const RULE_SHORT: Record<string, string> = {
   already_proposed: "Already proposed",
   frequency_cap: "Contacted in the last 7 days",
   intent_faded: "Cart over 7 days old",
-  too_fresh: "Too fresh, rechecked next run",
+  too_fresh: "Cart too fresh",
   one_offer_per_fan: "Waits behind a nearer match",
   unidentified_guest: "Guest we cannot identify",
   unknown_team: "Team not set up",
@@ -112,5 +112,150 @@ export function FanType({ stage, why, rules }: { stage: keyof typeof STAGE_LABEL
         </span>
       )}
     </span>
+  );
+}
+
+/** "Home match (in 18 days)" -> "18 days"; a played match says so. */
+export function countdown(match: string | undefined): string {
+  if (!match) return "";
+  if (/played/i.test(match)) return "Played";
+  const m = /in (\d+) day/.exec(match);
+  return m ? `${m[1]} day${m[1] === "1" ? "" : "s"}` : "";
+}
+
+export const isGuest = (row: RawCartRow | undefined) => !!row && /^guest/i.test(row.fanId);
+
+/** Where the cart started, and whether it was a guest checkout. */
+export function cartSource(row: RawCartRow | undefined): string {
+  if (!row) return "";
+  return `${row.source}${isGuest(row) ? ", guest" : ""}`;
+}
+
+/** Why a cart is folded into another cart's offer. */
+export function coverNote(row: RawCartRow | undefined, id: string): string {
+  return isGuest(row) ? `${id} ${row!.source}, guest checkout matched by email` : `${id} ${row?.source ?? ""}, same fan and match`;
+}
+
+/** First sentence as the headline, the rest as the explanation. */
+export function splitReason(reason: string | undefined): { head: string; rest: string } {
+  if (!reason) return { head: "", rest: "" };
+  const i = reason.indexOf(". ");
+  return i < 0 ? { head: reason, rest: "" } : { head: reason.slice(0, i + 1), rest: reason.slice(i + 2) };
+}
+
+/** A cart in the list, shaped like a ticket stub: cart, where it started, fan, days to the match. */
+export function Stub({
+  id,
+  row,
+  fanId,
+  line,
+  tone,
+  covered,
+  flag,
+  on,
+  onPick,
+}: {
+  id: string;
+  row: RawCartRow | undefined;
+  fanId: string | null;
+  line: React.ReactNode;
+  tone: string;
+  covered: { id: string; row: RawCartRow | undefined }[];
+  flag?: "due" | "changed" | "watch" | null;
+  on: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <button className={`stub ${on ? "on" : ""}`} onClick={onPick} aria-current={on}>
+      <span className="stub-top">
+        <b className="cid">{id}</b>
+        {row && <span className="src">{cartSource(row)}</span>}
+        {flag && <i className={`flag ${flag}`} title={flag === "due" ? "Follow up due" : flag === "changed" ? "Changed since proposed" : "Watching"} />}
+        <span className="cd">{countdown(row?.match)}</span>
+      </span>
+      <span className="stub-fan">
+        {fanId ?? "No fan ID"}
+        {row?.section ? `, ${row.section}` : ""}
+        {row?.seats ? `, ${row.seats} seat${row.seats === "1" ? "" : "s"}` : ""}
+      </span>
+      <span className="stub-what">
+        <i className={`dot m-${tone}`} aria-hidden />
+        {line}
+      </span>
+      {covered.map((c) => (
+        <span className="stub-sub" key={c.id}>{coverNote(c.row, c.id)}</span>
+      ))}
+    </button>
+  );
+}
+
+/** Highlights the code placeholder so the marketer sees where the fan's code goes. */
+function withCode(text: string) {
+  return text.split(/(\{\{CODE\}\}|[A-Z]{2}-[A-Z0-9]{4,})/).map((part, i) =>
+    /^\{\{CODE\}\}$|^[A-Z]{2}-[A-Z0-9]{4,}$/.test(part) ? (
+      <span className="code-chip" key={i}>{part === "{{CODE}}" ? "Fan's code" : part}</span>
+    ) : (
+      part
+    ),
+  );
+}
+
+/** The message exactly as it will reach the fan: an email, a phone notification, or a sales task. */
+export function MessagePreview({
+  channel,
+  team,
+  to,
+  subject,
+  body,
+  label,
+  editing,
+  onSubject,
+  onBody,
+}: {
+  channel: OfferDecision["channel"];
+  team: string;
+  to: string;
+  subject: string;
+  body: string;
+  label: string;
+  editing?: boolean;
+  onSubject?: (s: string) => void;
+  onBody?: (s: string) => void;
+}) {
+  const text = editing ? <textarea value={body} onChange={(e) => onBody?.(e.target.value)} aria-label="Message" /> : <p className="mp-body">{withCode(body)}</p>;
+  if (channel === "push") {
+    return (
+      <div className="mp mp-push">
+        <div className="mp-meta"><span>Push to {to}</span><span>{label}</span></div>
+        <div className="phone">
+          <div className="notif">
+            <span className="app-icon" aria-hidden>{team.slice(0, 1)}</span>
+            <div>
+              <span className="notif-app">{team}</span>
+              {text}
+            </div>
+            <span className="notif-when">now</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (channel === "sales_rep") {
+    return (
+      <div className="mp mp-task">
+        <div className="mp-meta"><span>Task for the sales queue</span><span>{label}</span></div>
+        <div className="mp-pad">{text}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="mp mp-email">
+      <div className="mp-meta"><span>Email to {to}</span><span>{label}</span></div>
+      <div className="mp-brand">{team}</div>
+      <div className="mp-pad">
+        {editing ? <input value={subject} onChange={(e) => onSubject?.(e.target.value)} aria-label="Subject" /> : <p className="mp-subject">{subject}</p>}
+        {text}
+      </div>
+    </div>
   );
 }

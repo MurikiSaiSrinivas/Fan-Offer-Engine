@@ -30,10 +30,11 @@ export interface AppState {
   now: string;
 }
 
-export type Tab = "review" | "notsent" | "reviewed";
+export type Tab = "review" | "waiting" | "nooffer" | "reviewed" | "all";
 
-/** One row in the queue, whatever tab it is on. */
+/** One row in the list, whatever tab it is on. Rows are carts: offers show the cart they are built on. */
 export type Item =
   | { kind: "offer"; id: string; p: Proposal }
   | { kind: "decision"; id: string; d: Decision }
-  | { kind: "reviewed"; id: string; p: Proposal };
+  | { kind: "reviewed"; id: string; p: Proposal }
+  | { kind: "cart"; id: string; row: RawCartRow | undefined; cartId: string; d: Decision; p?: Proposal; where: string; otherTeam: string | null };
