@@ -14,6 +14,7 @@ interface Props {
   rows: RawCartRow[];
   rejectReasons: readonly string[];
   maxDiscountPct: number;
+  maxDiscountCents: number;
   codeExpiryHours: number;
   now: number;
   stageRules: { stage: string; rule: string }[];
@@ -22,7 +23,7 @@ interface Props {
   onDone: (advance: boolean) => void;
 }
 
-export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, codeExpiryHours, now, stageRules, teamName, onDone }: Props) {
+export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, maxDiscountCents, codeExpiryHours, now, stageRules, teamName, onDone }: Props) {
   const o = p.proposed;
   const [type, setType] = useState<OfferType>(o.offerType);
   const [channel, setChannel] = useState<OfferDecision["channel"]>(o.channel);
@@ -43,8 +44,23 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
   const isTask = type === "sales_task";
   const typeChanged = type !== o.offerType;
   const needsNote = isPromo && o.offerType !== "promo_code";
-  const edited = typeChanged || (isPromo && discount !== o.discountPct) || channel !== o.channel || body !== p.copy.body || subject !== (p.copy.subject ?? "");
   const cart = rows.find((r) => r.cartId === p.decision.primaryCartId);
+  // The same hard limits the server enforces, checked as the marketer types.
+  const cartCents = cart?.cartValue ? Math.round(Number(cart.cartValue.replace(/[^0-9.]/g, "")) * 100) || null : null;
+  const capUsd = `$${Math.round(maxDiscountCents / 100)}`;
+  const savingCents = isPromo && cartCents !== null ? Math.round((cartCents * discount) / 100) : null;
+  const overLimit = !isPromo
+    ? null
+    : discount < 1
+      ? "A code needs at least 1%."
+      : discount > maxDiscountPct
+        ? `${discount}% is over the ${maxDiscountPct}% limit. Approve stays off until it is ${maxDiscountPct}% or less.`
+        : cartCents === null
+          ? "The cart value is missing, so the per order cap cannot be checked. No code can go out."
+          : savingCents! > maxDiscountCents
+            ? `${discount}% of this ${cart!.cartValue} cart is $${Math.round(savingCents! / 100)}, over the ${capUsd} per order cap. Approve stays off until it is lower.`
+            : null;
+  const edited = typeChanged || (isPromo && discount !== o.discountPct) || channel !== o.channel || body !== p.copy.body || subject !== (p.copy.subject ?? "");
   const current: OfferDecision = { ...o, offerType: type, channel, addOn, discountPct: isPromo ? discount : null };
   const suggested = p.recheck?.suggested;
   const followUpDue = p.watch && now >= new Date(p.watch.until).getTime();
@@ -123,13 +139,13 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
       if ((e.target as HTMLElement).closest("input, textarea, select") || e.metaKey || e.ctrlKey) return;
       if (e.key === "Escape") setMode("idle");
       if (mode !== "idle") return;
-      if (e.key === "a") setMode("confirm");
+      if (e.key === "a" && !overLimit) setMode("confirm");
       if (e.key === "e") setEditing((x) => !x);
       if (e.key === "r") setMode("reject");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mode]);
+  }, [mode, overLimit]);
 
   const { head, rest } = splitReason(o.reason);
   const copyLabel = edited ? "Edited" : p.copy.source === "ai" ? "AI copy" : p.copy.fallbackNote ? "Template copy, AI draft rejected" : "Template copy";
@@ -200,9 +216,10 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
                   Send by {otherChannel} instead
                 </button>
               )}
+              {overLimit && <p className="limit-error" role="alert">{overLimit}</p>}
               <p className="hint-line">
                 {isPromo
-                  ? `${o.offerType === "promo_code" ? `Rules proposed ${o.discountPct}%.` : "The rules did not propose a code."} Cap is ${maxDiscountPct}% and $40 per order. The text follows the discount.`
+                  ? `${o.offerType === "promo_code" ? `Rules proposed ${o.discountPct}%.` : "The rules did not propose a code."} Cap is ${maxDiscountPct}% and ${capUsd} per order. The text follows the discount.`
                   : "Changing the offer loads matching text."}
               </p>
             </div>
@@ -210,7 +227,7 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
 
           <MessagePreview channel={channel} team={teamName} to={p.fanId} subject={subject} body={body} label={copyLabel} editing={editing} onSubject={setSubject} onBody={setBody} />
           {p.copy.fallbackNote && !edited && <p className="hint-line">{p.copy.fallbackNote}</p>}
-          {isPromo && <p className="hint-line">The fan&apos;s single use code is created when you approve.</p>}
+          {isPromo && !overLimit && <p className="hint-line">The fan&apos;s single use code is created when you approve.</p>}
 
           {errors.map((e, i) => (
             <p className="error" key={i}>{e}</p>
@@ -227,7 +244,7 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
                 <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={needsNote ? "Why does this fan get a code? (required)" : "Why change the offer? (optional)"} />
               )}
               <div className="action-row">
-                <button className="btn btn-primary" autoFocus disabled={busy || (needsNote && !note.trim())} onClick={approve}>{busy ? "Sending" : "Confirm"}</button>
+                <button className="btn btn-primary" autoFocus disabled={busy || !!overLimit || (needsNote && !note.trim())} onClick={approve}>{busy ? "Sending" : "Confirm"}</button>
                 <button className="btn btn-quiet" disabled={busy} onClick={() => setMode("idle")}>Back</button>
               </div>
             </div>
@@ -265,7 +282,7 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
         </div>
 
         <aside className="side">
-          <button className="act go" disabled={busy || mode !== "idle"} onClick={() => setMode("confirm")}>{isTask ? "Approve task" : "Approve and send"}<kbd>A</kbd></button>
+          <button className="act go" disabled={busy || mode !== "idle" || !!overLimit} onClick={() => setMode("confirm")}>{isTask ? "Approve task" : "Approve and send"}<kbd>A</kbd></button>
           <button className={`act ${editing ? "pressed" : ""}`} disabled={busy} onClick={() => setEditing(!editing)}>{editing ? "Done editing" : "Edit"}<kbd>E</kbd></button>
           <button className="act" disabled={busy || mode !== "idle"} onClick={() => setMode("reject")}>Reject<kbd>R</kbd></button>
           {p.watch ? (
@@ -276,7 +293,12 @@ export function OfferDetail({ proposal: p, rows, rejectReasons, maxDiscountPct, 
           <dl className="facts">
             <div><dt>Offer</dt><dd>{offerTitle(current)}{typeChanged ? " (changed)" : ""}</dd></div>
             <div><dt>Goes by</dt><dd>{channelLabel(channel)}</dd></div>
-            {isPromo && <div><dt>Limits</dt><dd>within {maxDiscountPct}%, $40</dd></div>}
+            {isPromo && (
+              <div className={overLimit ? "bad" : ""}>
+                <dt>Limits</dt>
+                <dd>{overLimit ? "over the limit" : `within ${maxDiscountPct}%, ${capUsd}`}</dd>
+              </div>
+            )}
             {cart?.cartValue && <div><dt>Cart value</dt><dd>{cart.cartValue}</dd></div>}
             {p.cartIds.length > 1 && <div><dt>Covers</dt><dd>{p.cartIds.length} carts</dd></div>}
             <div><dt>Review by</dt><dd className={left === "expired" ? "late" : ""}>{left}</dd></div>

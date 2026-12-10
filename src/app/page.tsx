@@ -207,7 +207,7 @@ export default function Page() {
         <div className="controls">
           {state && state.totalDays > 1 && (
             <button className="clock" onClick={() => setLogOpen(!logOpen)} aria-expanded={logOpen} title="What happened today">
-              <b>Day {state.day}</b> of {state.totalDays - 1}
+              <span className="day">Day {state.day} <span>of {state.totalDays - 1}</span></span>
               <span className="when">{new Date(state.now).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}</span>
             </button>
           )}
@@ -244,7 +244,14 @@ export default function Page() {
       ) : (
         <>
           {logOpen && (
-            <section className="daylog">
+            <section className="daylog" aria-label="What happened today">
+              <div className="daylog-head">
+                <h2>
+                  {state.totalDays > 1 ? `Day ${state.day}, ` : ""}
+                  {new Date(state.now).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" })}
+                </h2>
+                <button className="link-btn" onClick={() => setLogOpen(false)}>Close</button>
+              </div>
               {state.story.map((s, i) => (
                 <p className="story" key={i}>{s}</p>
               ))}
@@ -317,6 +324,7 @@ export default function Page() {
                   rejectReasons={state.rejectReasons}
                   maxDiscountPct={state.maxDiscountPct}
                   codeExpiryHours={team?.codeExpiryHours ?? 72}
+                  maxDiscountCents={team?.maxDiscountCents ?? 4000}
                   now={now}
                   stageRules={team?.stageRules ?? []}
                   teamName={team?.displayName ?? ""}

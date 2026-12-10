@@ -15,6 +15,7 @@ export async function GET() {
     theme: t.theme,
     autoMaxPct: t.discounts.autoMaxPct,
     codeExpiryHours: t.antiGaming.codeExpiryHours,
+    maxDiscountCents: t.discounts.maxDiscountCents,
     stageRules: stageLadder(t),
   }));
   return NextResponse.json({

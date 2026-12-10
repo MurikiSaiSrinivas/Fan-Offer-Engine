@@ -8,6 +8,7 @@ export interface Team {
   theme: { primary: string; accent: string };
   autoMaxPct: number;
   codeExpiryHours: number;
+  maxDiscountCents: number;
   stageRules: { stage: string; rule: string }[];
 }
 

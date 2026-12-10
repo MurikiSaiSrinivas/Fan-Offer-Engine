@@ -2,14 +2,14 @@
 
 A rules engine and review screen that turns abandoned ticket carts into win back offers, before marketing has a CRM. It reads the daily cart export, decides per fan and match whether to send something (a code, a reminder, a merch add on, a perk, or a salesperson call), and puts every proposal in front of a marketer who approves, edits or rejects it. Money decisions are deterministic rules. The LLM only writes the message text, and that text is checked before anyone sees it.
 
-![Review screen: the queue on the left, the selected offer with where its cart lands in the rules and the data behind it on the right](docs/images/review-screen.png)
+![Review screen: today's carts as tickets on the left; on the right, who the fan is and why this offer, the email exactly as the fan will get it, and approve, edit or reject](docs/images/review-screen.png)
 
 ## Run it
 
 ```
 npm install
 npm run dev        # http://localhost:3000
-npm test           # 222 tests
+npm test           # 224 tests
 npm run typecheck
 ```
 
@@ -76,13 +76,13 @@ The demo opens on the challenge sample (8 carts). The More menu switches dataset
 
 ![Rules matrix: every combination of fan type, section speed and timing, run through the real engine](docs/images/rules-matrix.png)
 
-*The rules matrix page in the app runs every combination of fan type, section sold %, days to the match, cart value and shop spend through the real engine (1,260 in all), so the whole policy can be checked at a glance. Shown here for a $90 cart.*
+*The rules matrix page in the app runs every combination of fan type, section sold %, days to the match, cart value and shop spend through the real engine (1,260 in all), so the whole policy can be checked at a glance. Shown here for carts under $300 from fans who spent $50 or more in the shop.*
 
 **Why this order.** The order is the team's policy written down. VIPs get a person, never a code, so loyal fans are not trained to wait for discounts. A seat in a fast section sells anyway, so it gets a merch add on instead of a price cut. Discounts go only where a seat is likely to stay empty, and they grow as the match nears: a month out there is still time to sell at full price, and the final week gets nothing so fans do not learn to hold out. When data is missing the engine picks the safer option: no consent means no message, no cart value means no code. The rules never go above 10% on their own; 15% is the most a marketer can raise a code by hand.
 
 **What I deliberately did not build.** Seat upgrades: a fan in a sold out section could be offered a better seat, but the export says nothing about which seats are open. Ticket plan pricing: the plan call hands the fan to a salesperson because the engine does not know plan prices. Sales pace: "40% sold a month out is normal" is a judgment call until we have history on how each section usually sells.
 
-**What I would ship next.** Fans with carts for more than one match. Today the engine sends one offer for the nearest match and holds the other back so the fan is not spammed, but the marketer never sees that this fan wants two matches, and the second cart often goes stale. Next: show every match a fan has in their cart on the same offer, then a single offer that covers both, within the same limits. Messages are already written per fan by the AI from the offer, match, section and fan type; next they would use the fan's history too (a first match, years of buying, shop purchases), with wording versions A/B tested so we keep what converts. Longer term, a v2 engine that runs every rule and picks the offer that has actually performed best, using the measurement from B1.
+**What I would ship next.** First, sales pace. Today the rules look at how much of a section is sold right now. With history on how each section usually sells, the engine could tell a section that will sell out on its own from one that is falling behind, and give a better discount there, or none at all. Second, seat upgrades, once we know which seats are open in the other sections: a fan in a slow section could get a better seat instead of a discount. Third, keeping merch and discounts at about the same cost to the team, so the choice between them comes down to what the fan values more. After that, fans with carts for more than one match: today the engine sends one offer for the nearest match and holds the other back so the fan is not spammed, but the marketer never sees that this fan wants two matches. Messages already use what we know about the fan; next is A/B testing the wording so we keep what converts. Longer term, a v2 engine that runs every rule and picks the offer that has actually performed best, using the measurement from B1.
 
 **A second trigger.** Abandoned carts are just the first reason a fan gets considered; a shop buyer who never bought a ticket would be a new module that hands those fans to the same pipeline. The consent checks, limits, review and delivery stay as they are, and only a new offer rule for fans with no cart is added.
 
@@ -120,7 +120,7 @@ Four key interactions below. The full history of the build, with every change an
 
 **1. Missing data blocked too much.** At first any missing field stopped the cart. I pushed back: one missing Section Sold % and we can't decide anything? The AI agreed and redesigned it. Now only team, match date and abandoned time block a cart; any other gap only limits the offer (no sold % means no discount, no cart value means no code or VIP call), so most carts with gaps still get a safe reminder.
 
-**2. Merge rules with invented cases.** I asked what happens when one fan has several different carts. The AI gave eight cases; two were made up and did not come from the data, so I had them dropped. I changed "most restrictive consent wins" to hold and flag, because conflicting consent means our data is wrong. On which cart to build the offer on, it argued against my "costliest cart" idea (price is often why the fan left) and I kept its reasoning: slowest selling section first, then value.
+**2. Merge rules: ground rules first.** I asked what happens when one fan has several different carts. The AI gave eight cases with a rule for each. A couple were imaginary, cases that would never actually happen, so I had them dropped. For carts that disagree on consent, its rule was "most restrictive wins". I said that should never happen in the first place, since consent belongs to the fan, not to each cart; if it does, our data is broken, so the engine holds and flags it instead of sending. Then I stopped deciding case by case and asked for ground rules first, like a fan should never learn that leaving tickets in a cart earns a code, and every case was checked against them. On which cart to build the offer on, it argued against my "costliest cart" idea (price is often why the fan left), and I kept its reasoning: slowest selling section first, then value.
 
 **3. Tests caught a bad rule.** I asked for a salesperson call for fans who should be on a ticket plan. The AI's rule applied at any timing, and the golden test failed: challenge cart F-204, 4 days from kickoff, turned from a merch add on into a sales call. I kept the rule and added a 7 day minimum.
 
